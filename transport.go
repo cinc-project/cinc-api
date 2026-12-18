@@ -77,6 +77,7 @@ func giveUp(ctx context.Context, err error) error {
 // harmless: the server's router drops an empty trailing segment, so DELETE
 // /data/<bag>/ (an empty item id) would delete the whole bag, and a dot
 // segment names a different object to any proxy that normalizes the path.
+// esc passes all three through unchanged, so this check is what stops them.
 func checkPathSegments(path string) error {
 	p, _, _ := strings.Cut(path, "?")
 	for seg := range strings.SplitSeq(strings.TrimPrefix(p, "/"), "/") {
