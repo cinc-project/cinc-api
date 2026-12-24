@@ -111,7 +111,8 @@ var metadataRbAssignment = regexp.MustCompile(`^[ \t]*[a-z_]+[ \t]*=[^=~]`)
 // double-quoted without interpolation or escapes other than \" and \\; a
 // symbol (:apt, :"apt") reads as its name; a # comment may end any line.
 // A call may continue onto following lines after a trailing comma or an open
-// parenthesis or bracket, as Ruby reads it.
+// parenthesis or bracket, as Ruby reads it. Heredoc bodies, =begin/=end
+// comments and anything after __END__ are not code and are skipped.
 //
 // A statement whose arguments are not all literals (a computed value,
 // interpolation, a trailing conditional) is skipped, as is any other method,
@@ -164,7 +165,8 @@ type metadataRbStatement struct {
 	text string
 }
 
-// metadataRbStatements splits src into statements. A line continues onto
+// metadataRbStatements splits src into statements, leaving out text Ruby does
+// not run (see blankNonCode). A line continues onto
 // the next when, ignoring its comment, it ends in ",", "(" or "[", or when a
 // parenthesis or bracket it opened is still open and the next line starts
 // with ")" or "]". A line that itself starts a call is never taken as a
@@ -172,6 +174,7 @@ type metadataRbStatement struct {
 // only its own statement, never the next call.
 func metadataRbStatements(src string) []metadataRbStatement {
 	lines := strings.Split(src, "\n")
+	blankNonCode(lines)
 	var out []metadataRbStatement
 	for i := 0; i < len(lines); i++ {
 		st := metadataRbStatement{line: i + 1}
@@ -191,6 +194,98 @@ func metadataRbStatements(src string) []metadataRbStatement {
 		}
 		st.text = text
 		out = append(out, st)
+	}
+	return out
+}
+
+// blankNonCode empties, in place, the lines of a Ruby file that hold no code:
+// heredoc bodies, =begin/=end comments, and everything from __END__ on. Their
+// text could otherwise read as calls ("version 2.0 changes the default" in a
+// long_description). Emptying rather than removing keeps line numbers right.
+func blankNonCode(lines []string) {
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimRight(lines[i], "\r")
+		switch {
+		case line == "__END__":
+			clear(lines[i:])
+			return
+		case isBlockCommentLine(line, "=begin"):
+			for ; i < len(lines); i++ {
+				end := isBlockCommentLine(strings.TrimRight(lines[i], "\r"), "=end")
+				lines[i] = ""
+				if end {
+					break
+				}
+			}
+		default:
+			for _, h := range rubyHeredocs(line) {
+				// A heredoc with no terminator is a syntax error in Ruby, so
+				// this was something else: leave the lines that follow alone.
+				if n := h.bodyLen(lines[i+1:]); n > 0 {
+					clear(lines[i+1 : i+1+n])
+					i += n
+				}
+			}
+		}
+	}
+}
+
+// isBlockCommentLine reports whether line is a =begin or =end marker, which
+// Ruby reads only at the start of a line and may be followed by text.
+func isBlockCommentLine(line, marker string) bool {
+	rest, ok := strings.CutPrefix(line, marker)
+	return ok && (rest == "" || rest[0] == ' ' || rest[0] == '\t')
+}
+
+// rubyHeredoc is a heredoc a line opens.
+type rubyHeredoc struct {
+	tag      string
+	indented bool // <<~ or <<-: the terminator may be indented
+}
+
+// bodyLen returns how many of lines, those after the one that opens h, its
+// body and terminator take up, or 0 when the terminator is missing.
+func (h rubyHeredoc) bodyLen(lines []string) int {
+	for i, line := range lines {
+		line = strings.TrimRight(line, "\r")
+		if h.indented {
+			line = strings.TrimLeft(line, " \t")
+		}
+		if line == h.tag {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// rubyHeredocRe matches a heredoc opener. A bare <<tag must start with a
+// capital, as "list <<item" may be a shift.
+var rubyHeredocRe = regexp.MustCompile(`^<<(?:([~-]?)(?:'([^']+)'|"([^"]+)")|([~-])([A-Za-z_]\w*)|([A-Z]\w*))`)
+
+// rubyHeredocs returns the heredocs line opens, in order, ignoring any in a
+// quoted string or a comment.
+func rubyHeredocs(line string) []rubyHeredoc {
+	var out []rubyHeredoc
+	var quote byte
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case quote != 0 && c == '\\':
+			i++
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '\'' || c == '"':
+			quote = c
+		case c == '#':
+			return out
+		case c == '<':
+			if m := rubyHeredocRe.FindStringSubmatch(line[i:]); m != nil {
+				out = append(out, rubyHeredoc{tag: cmp.Or(m[2], m[3], m[5], m[6]), indented: m[1] != "" || m[4] != ""})
+				i += len(m[0]) - 1
+			}
+		}
 	}
 	return out
 }
