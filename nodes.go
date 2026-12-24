@@ -73,14 +73,22 @@ func (n *Node) SetTags(tags []string) {
 }
 
 // AddTags adds tags that are not already present, preserving the order of the
-// existing tags and appending new ones.
+// existing tags and appending new ones. When there is nothing to add the node
+// is left untouched, so Nodes.Modify sees no change to save.
 func (n *Node) AddTags(tags ...string) {
-	n.SetTags(appendMissing(n.Tags(), tags))
+	have := n.Tags()
+	if want := appendMissing(have, tags); len(want) != len(have) {
+		n.SetTags(want)
+	}
 }
 
-// RemoveTags drops the given tags from the node.
+// RemoveTags drops the given tags from the node. When it has none of them the
+// node is left untouched, so Nodes.Modify sees no change to save.
 func (n *Node) RemoveTags(tags ...string) {
-	n.SetTags(without(n.Tags(), tags))
+	have := n.Tags()
+	if want := without(have, tags); len(want) != len(have) {
+		n.SetTags(want)
+	}
 }
 
 // AddRunListItems appends entries to the node's run list, preserving existing
