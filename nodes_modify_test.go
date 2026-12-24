@@ -136,3 +136,44 @@ func TestNodesModify(t *testing.T) {
 		}
 	})
 }
+
+// A tag change with nothing to do must leave the node as it was, so Modify
+// does not save it: a needless PUT of the whole node can overwrite a
+// concurrent chef-client run.
+func TestNode_TagChangeWithNothingToDo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		normal string
+		change func(*Node)
+	}{
+		"remove, no normal":     {``, func(n *Node) { n.RemoveTags("ghost") }},
+		"remove, no tags":       {`"normal":{"a":1}`, func(n *Node) { n.RemoveTags("ghost") }},
+		"remove, null tags":     {`"normal":{"tags":null}`, func(n *Node) { n.RemoveTags("ghost") }},
+		"remove, other tags":    {`"normal":{"tags":["web"]}`, func(n *Node) { n.RemoveTags("ghost") }},
+		"remove nothing":        {``, func(n *Node) { n.RemoveTags() }},
+		"add nothing":           {``, func(n *Node) { n.AddTags() }},
+		"add one already there": {`"normal":{"tags":["web"]}`, func(n *Node) { n.AddTags("web") }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := `{"name":"web01","run_list":[]`
+			if tc.normal != "" {
+				body += "," + tc.normal
+			}
+			srv := cinctest.New(t) // no PUT route: a save fails the test
+			srv.Handle("GET /organizations/o/nodes/web01", cinctest.Route{Body: body + "}"})
+			_, changed, err := newTestClient(t, srv.Server).Nodes.Modify(context.Background(), "web01",
+				func(n *Node) error { tc.change(n); return nil })
+			if err != nil || changed {
+				t.Errorf("Modify = changed %v, err %v; want no change", changed, err)
+			}
+		})
+	}
+}
+
+// Removing the last tag still stores an empty array.
+func TestNode_RemoveLastTagKeepsEmptyArray(t *testing.T) {
+	n := &Node{Normal: Attributes{"tags": []any{"web"}}}
+	n.RemoveTags("web")
+	if tags, ok := n.Normal["tags"].([]string); !ok || tags == nil || len(tags) != 0 {
+		t.Errorf("normal.tags = %#v, want an empty array", n.Normal["tags"])
+	}
+}
