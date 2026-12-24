@@ -142,8 +142,8 @@ func (s *DataBagItemsService) GetDecrypted(ctx context.Context, id string, secre
 
 // CreateEncrypted encrypts a plaintext item with secret (see
 // DataBagItem.Encrypt) and adds it to the bag. The item is not modified.
-// Nothing is sent if the item fails Validate or is already encrypted
-// (ErrAlreadyEncrypted). The returned item is the server's echo, which is the
+// Nothing is sent if the item fails Validate, is already encrypted
+// (ErrAlreadyEncrypted) or secret is empty (ErrEmptyDataBagSecret). The returned item is the server's echo, which is the
 // encrypted item as stored.
 func (s *DataBagItemsService) CreateEncrypted(ctx context.Context, item DataBagItem, secret []byte) (DataBagItem, *Response, error) {
 	enc, err := item.Encrypt(secret)

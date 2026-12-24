@@ -178,7 +178,8 @@ model, so callers don't re-encode server conventions:
   and is byte-for-byte compatible with knife/chef-client. The AES key is
   `sha256(secret)`; values round-trip through Chef's `json_wrapper` boxing.
   `Encrypt` refuses an item that already holds an encrypted value
-  (`ErrAlreadyEncrypted`) rather than encrypting the ciphertext again.
+  (`ErrAlreadyEncrypted`) rather than encrypting the ciphertext again. It also
+  refuses an empty secret (`ErrEmptyDataBagSecret`).
 - `Items(bag).GetDecrypted(id, secret)` / `CreateEncrypted(item, secret)` /
   `UpdateEncrypted(item, secret)` — the encrypted read and write paths in one
   call each; an edit is `GetDecrypted`, a change, then `UpdateEncrypted`.

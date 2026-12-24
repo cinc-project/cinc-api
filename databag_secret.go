@@ -11,7 +11,7 @@ import (
 // ErrEmptyDataBagSecret means an encrypted data bag secret has nothing left
 // once its surrounding whitespace is stripped. Chef refuses such a secret
 // ("invalid zero length secret"), and so do LoadDataBagSecret and
-// ParseDataBagSecret.
+// ParseDataBagSecret. DataBagItem.Encrypt returns it for an empty secret.
 var ErrEmptyDataBagSecret = errors.New("cinc: data bag secret is empty")
 
 // ErrInvalidDataBagSecret means an encrypted data bag secret is not valid

@@ -86,6 +86,9 @@ func (i DataBagItem) IsEncrypted() bool {
 // have its ciphertext encrypted again. A plaintext value cannot trip it by
 // accident, since a wrapper is a map with a numeric version of 1, 2, or 3,
 // string "encrypted_data" and "iv", and the version's "hmac" or "auth_tag".
+//
+// An empty secret is an ErrEmptyDataBagSecret error: its key would be the
+// digest of nothing, which anyone can compute.
 func (i DataBagItem) Encrypt(secret []byte) (DataBagItem, error) {
 	if err := i.Validate(); err != nil {
 		return nil, err
@@ -97,6 +100,9 @@ func (i DataBagItem) Encrypt(secret []byte) (DataBagItem, error) {
 		if _, err := parseWrapper(v); err == nil {
 			return nil, fmt.Errorf("%w: value %q is an encryption wrapper", ErrAlreadyEncrypted, k)
 		}
+	}
+	if len(secret) == 0 {
+		return nil, ErrEmptyDataBagSecret
 	}
 	id := i.ID()
 	key := deriveKey(secret)

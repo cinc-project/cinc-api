@@ -2,12 +2,15 @@
 package cinc
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/cinc-project/cinc-api/internal/cinctest"
 )
 
 // The decrypt-compatibility fixtures below were produced by the real Chef
@@ -382,5 +385,25 @@ func TestDataBagItem_Encrypt_WrapperLookalikesArePlaintext(t *testing.T) {
 func TestDataBagItem_Encrypt_MissingIDIsValidateError(t *testing.T) {
 	if _, err := (DataBagItem{"k": "v"}).Encrypt([]byte("s")); !errors.Is(err, ErrMissingDataBagItemID) {
 		t.Errorf("err = %v, want ErrMissingDataBagItemID", err)
+	}
+}
+
+// An empty secret derives the key sha256(""), which anyone can compute, so
+// "encrypting" with one stores the item readable by all.
+func TestEncrypt_RefusesEmptySecret(t *testing.T) {
+	item := DataBagItem{"id": "x", "password": "hunter2"}
+	for name, secret := range map[string][]byte{"nil": nil, "empty": {}} {
+		if enc, err := item.Encrypt(secret); !errors.Is(err, ErrEmptyDataBagSecret) || enc != nil {
+			t.Errorf("%s secret: Encrypt = %v, %v; want nil, ErrEmptyDataBagSecret", name, enc, err)
+		}
+	}
+
+	srv := cinctest.New(t) // no routes: any request fails the test
+	items := newTestClient(t, srv.Server).DataBags.Items("bag")
+	if _, _, err := items.CreateEncrypted(context.Background(), item, nil); !errors.Is(err, ErrEmptyDataBagSecret) {
+		t.Errorf("CreateEncrypted err = %v, want ErrEmptyDataBagSecret", err)
+	}
+	if _, _, err := items.UpdateEncrypted(context.Background(), item, nil); !errors.Is(err, ErrEmptyDataBagSecret) {
+		t.Errorf("UpdateEncrypted err = %v, want ErrEmptyDataBagSecret", err)
 	}
 }
