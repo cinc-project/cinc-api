@@ -343,7 +343,7 @@ func (c *Client) doOnce(ctx context.Context, method, path string, body []byte) (
 	}
 	// Sign exactly the path net/http puts on the wire, which is what erchef
 	// verifies: the escaped path, without the query string (the v1.3 protocol
-	// leaves it out) or a fragment (never sent).
+	// leaves it out).
 	hdrs, err := signing.SignHeaders(signing.Request{
 		Method: method, Path: req.URL.EscapedPath(), Body: body,
 		UserID: c.clientName, Timestamp: c.timestamp(),
