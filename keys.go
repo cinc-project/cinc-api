@@ -17,7 +17,7 @@ type Key struct {
 	CreateKey bool `json:"create_key,omitempty"`
 
 	// PrivateKey is populated only on the response to a server-generated
-	// create. It is never sent on a request.
+	// create. KeyScope never sends it: the server refuses a request with one.
 	PrivateKey string `json:"private_key,omitempty"`
 
 	// URI is populated by list and create responses.
@@ -77,13 +77,22 @@ func (s *KeyScope) Get(ctx context.Context, name string) (*Key, *Response, error
 	return ptrOrNil(k, err), resp, err
 }
 
+// request returns a copy of k with only the fields a create or update may send.
+// A Key the server returned can hold the generated private key, which must not
+// leave the caller (erchef answers one with a 400,
+// chef_key_base:validate_public_key_fields).
+func (k Key) request() Key {
+	k.PrivateKey, k.URI, k.Expired = "", "", false
+	return k
+}
+
 // Create adds a new key. Unless k.PublicKey is set, the server generates the
 // keypair and the response's PrivateKey carries the private half: erchef
 // requires one of public_key or create_key, so create_key is sent whenever no
 // public key is. It also requires expiration_date, so an empty
 // k.ExpirationDate is sent as "infinity". k is not modified.
 func (s *KeyScope) Create(ctx context.Context, k *Key) (*Key, *Response, error) {
-	req := *k
+	req := k.request()
 	if req.PublicKey == "" {
 		req.CreateKey = true
 	}
@@ -95,9 +104,11 @@ func (s *KeyScope) Create(ctx context.Context, k *Key) (*Key, *Response, error) 
 }
 
 // Update replaces an existing key by name. To rename a key, set k.Name to the
-// new name; the path segment is the existing name.
+// new name; the path segment is the existing name. The response-only fields
+// (PrivateKey, URI, Expired) are not sent, so a Key returned by Create can be
+// changed and passed back. k is not modified.
 func (s *KeyScope) Update(ctx context.Context, name string, k *Key) (*Key, *Response, error) {
-	updated, resp, err := do[Key](ctx, s.client, "PUT", s.item(name), k)
+	updated, resp, err := do[Key](ctx, s.client, "PUT", s.item(name), k.request())
 	return ptrOrNil(updated, err), resp, err
 }
 

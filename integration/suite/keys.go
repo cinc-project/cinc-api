@@ -113,6 +113,38 @@ func testKeyRename(t *testing.T, _ Target, c *cinc.Client) {
 	}
 }
 
+// testKeyUpdateCreated changes a server-generated key by passing back the Key
+// that Create returned, which holds its private key. Both servers refuse a
+// request that carries one.
+func testKeyUpdateCreated(t *testing.T, _ Target, c *cinc.Client) {
+	ctx := t.Context()
+	keys := c.Keys.Client(newClient(t, c))
+	name := uniqueName(t, "key")
+	cleanup(t, "key "+name, func(ctx context.Context) error {
+		_, err := keys.Delete(ctx, name)
+		return err
+	})
+	k, _, err := keys.Create(ctx, &cinc.Key{Name: name})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if k.PrivateKey == "" {
+		t.Fatalf("server-generated key came back without a private key")
+	}
+	const expires = "2099-01-01T00:00:00Z"
+	k.Name, k.ExpirationDate = name, expires
+	if _, _, err := keys.Update(ctx, name, k); err != nil {
+		t.Fatalf("Update with the created key: %v", err)
+	}
+	got, _, err := keys.Get(ctx, name)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.ExpirationDate != expires {
+		t.Fatalf("expiration = %q, want %q", got.ExpirationDate, expires)
+	}
+}
+
 // newKey adds a uniquely named, non-expiring key to keys — server-generated
 // or from a fresh public key — and registers its deletion.
 func newKey(t *testing.T, keys *cinc.KeyScope, generate bool) string {
