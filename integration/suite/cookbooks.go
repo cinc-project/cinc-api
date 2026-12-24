@@ -107,7 +107,8 @@ func testCookbookUploadDownload(t *testing.T, _ Target, c *cinc.Client) {
 
 // testCookbookNonSegmentFiles uploads a cookbook and a cookbook artifact with
 // files outside the nine classic segments (ohai/, compliance/) and checks
-// that both download intact. erchef returns such files only in a manifest
+// that both download intact, the cookbook also from the manifest an
+// environment's depsolver returns. erchef returns such files only in a manifest
 // fetched at server API version 2: at 0 or 1 it rebuilds the segments and
 // drops the rest (chef_cookbook_version:populate_segments).
 func testCookbookNonSegmentFiles(t *testing.T, _ Target, c *cinc.Client) {
@@ -145,6 +146,20 @@ func testCookbookNonSegmentFiles(t *testing.T, _ Target, c *cinc.Client) {
 	dest := t.TempDir()
 	if err := c.Cookbooks.Download(ctx, name, "1.0.0", dest); err != nil {
 		t.Fatalf("Download: %v", err)
+	}
+	for rel, want := range files {
+		assertFile(t, filepath.Join(dest, filepath.FromSlash(rel)), want)
+	}
+
+	// The depsolver's manifests are whole cookbooks too.
+	solved, _, err := c.Environments.CookbookVersions(ctx, "_default", []string{name})
+	if err != nil {
+		t.Fatalf("Environments.CookbookVersions: %v", err)
+	}
+	fromSolver := solved[name]
+	dest = t.TempDir()
+	if err := c.Cookbooks.DownloadFiles(ctx, &fromSolver, dest); err != nil {
+		t.Fatalf("DownloadFiles of the depsolver's manifest: %v", err)
 	}
 	for rel, want := range files {
 		assertFile(t, filepath.Join(dest, filepath.FromSlash(rel)), want)

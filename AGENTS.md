@@ -100,8 +100,9 @@ file new ones at cinc-project/cinc-server-ng):
   on a GET at server API version 1. erchef rebuilds the nine classic
   segments there and silently drops any file outside them (ohai/,
   compliance/, …; `chef_cookbook_version:populate_segments`), which is why
-  `Cookbooks.Get` and `CookbookArtifacts.Get` ask for version 2
-  (`manifestAPIVersion`), as chef-client does (cinc-server-ng#297).
+  `Cookbooks.Get`, `CookbookArtifacts.Get` and
+  `Environments.CookbookVersions` (whose depsolver answer is whole manifests)
+  ask for version 2 (`manifestAPIVersion`), as chef-client does (cinc-server-ng#297).
 - **Neither server** rejects a cookbook manifest with bare file names
   (`default.rb` instead of `recipes/default.rb`), but chef-client misfiles
   every such entry, so only a converge would show it.
