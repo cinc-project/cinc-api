@@ -88,6 +88,10 @@ func (s *EnvironmentsService) GetCookbook(ctx context.Context, env, name, numVer
 // role: expand roles into their recipes first, as chef-client does. A role[...]
 // item is an error and nothing is sent.
 //
+// Like Cookbooks.Get it asks for server API version 2, so each manifest's
+// files come back in AllFilesManifest, including those outside the classic
+// segments, and can be passed to Cookbooks.DownloadFiles.
+//
 // When the run list cannot be solved the server answers 412; the
 // *ErrorResponse's message names the missing cookbooks or failed
 // constraints.
@@ -102,7 +106,7 @@ func (s *EnvironmentsService) CookbookVersions(ctx context.Context, env string, 
 		}
 		items[i] = item
 	}
-	return do[map[string]Cookbook](ctx, s.client, "POST",
+	return do[map[string]Cookbook](withServerAPIVersion(ctx, manifestAPIVersion), s.client, "POST",
 		s.client.orgPath("/environments/"+esc(env)+"/cookbook_versions"),
 		map[string][]string{"run_list": items})
 }

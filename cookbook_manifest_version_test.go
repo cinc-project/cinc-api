@@ -66,3 +66,27 @@ func TestCookbooksDownload_AsksForServerAPIVersion2(t *testing.T) {
 		t.Fatalf("Download: %v", err)
 	}
 }
+
+// The depsolver answers with whole manifests, built by the same erchef code
+// as a cookbook GET (chef_cookbook_version:minimal_cookbook_ejson), so it
+// drops non-segment files below version 2 in the same way.
+func TestEnvironmentsCookbookVersions_AsksForServerAPIVersion2(t *testing.T) {
+	srv := cinctest.New(t)
+	srv.Handle("POST /organizations/o/environments/prod/cookbook_versions", cinctest.Route{
+		Body: `{"nginx":{"cookbook_name":"nginx","version":"1.2.0",
+			"all_files":[{"name":"ohai/plugins/x.rb","path":"ohai/plugins/x.rb","checksum":"","url":"http://x"}]}}`,
+		Assert: func(t *testing.T, r *http.Request, _ []byte) {
+			if v := r.Header.Get("X-Ops-Server-API-Version"); v != "2" {
+				t.Errorf("depsolver API version = %q, want 2", v)
+			}
+		},
+	})
+	solved, _, err := newTestClient(t, srv.Server).Environments.CookbookVersions(context.Background(), "prod", []string{"nginx"})
+	if err != nil {
+		t.Fatalf("CookbookVersions: %v", err)
+	}
+	cb := solved["nginx"]
+	if files := cb.AllFiles(); len(files) != 1 || files[0].Path != "ohai/plugins/x.rb" {
+		t.Fatalf("AllFiles = %+v, want the ohai plugin", files)
+	}
+}
