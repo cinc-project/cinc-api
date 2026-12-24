@@ -127,3 +127,52 @@ func TestDownload_FollowsSymlinkWithinDest(t *testing.T) {
 	}
 	assertFileContent(t, filepath.Join(dest, "real", "default.rb"), recipeBody)
 }
+
+// The cookbook directory itself may be a symlink, as in a chef-repo whose
+// cookbooks/ links to checkouts elsewhere. Chef's loader reads it
+// (CookbookVersionLoader#load_all_files), under the path it was given.
+func TestLocalCookbookFromDir_SymlinkedCookbookDir(t *testing.T) {
+	tmp := t.TempDir()
+	real := filepath.Join(tmp, "checkout")
+	if err := os.MkdirAll(filepath.Join(real, "recipes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for rel, content := range map[string]string{
+		"metadata.rb":        "name 'app'\nversion '1.0.0'\n",
+		"chefignore":         "*.bak\n",
+		"recipes/default.rb": "log 'hi'\n",
+		"recipes/old.rb.bak": "log 'old'\n",
+	} {
+		if err := os.WriteFile(filepath.Join(real, filepath.FromSlash(rel)), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("default.rb", filepath.Join(real, "recipes", "alias.rb")); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(tmp, "app")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+
+	want, err := LocalCookbookFromDir(real, "")
+	if err != nil {
+		t.Fatalf("LocalCookbookFromDir(real): %v", err)
+	}
+	got, err := LocalCookbookFromDir(link, "")
+	if err != nil {
+		t.Fatalf("LocalCookbookFromDir(symlink): %v", err)
+	}
+	if len(want.Files()) != 4 {
+		t.Fatalf("real directory has files %+v, want 4", want.Files())
+	}
+	wantID, _ := want.Identifiers()
+	if gotID, _ := got.Identifiers(); gotID != wantID {
+		t.Errorf("files through the symlink = %+v, want the same as %+v", got.Files(), want.Files())
+	}
+	for _, f := range got.Files() {
+		if f.DiskPath != filepath.Join(link, filepath.FromSlash(f.Path)) {
+			t.Errorf("DiskPath = %q, want it under %q", f.DiskPath, link)
+		}
+	}
+}
