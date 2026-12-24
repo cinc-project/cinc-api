@@ -450,3 +450,53 @@ func TestCookbookMetadata_CompiledJSON(t *testing.T) {
 		}
 	})
 }
+
+// Text that Ruby does not run as code must not be read as calls: heredoc
+// bodies, =begin/=end comments, and everything after __END__.
+func TestParseMetadataRb_IgnoresNonCode(t *testing.T) {
+	const head = "name 'app'\nversion '1.0.0'\n"
+	const tail = "depends 'real'\n"
+	for name, src := range map[string]string{
+		"squiggly heredoc":      "long_description <<~EOH\n  version 2.0 changes:\n  depends 'ghost'\nEOH\n" + tail,
+		"dash heredoc":          "long_description <<-EOH\ndepends 'ghost'\n    EOH\n" + tail,
+		"plain heredoc":         "long_description <<EOH\ndepends 'ghost'\n  EOH\nversion '9.9.9'\nEOH\n" + tail,
+		"lower-case tag":        "long_description <<~text\n  depends 'ghost'\ntext\n" + tail,
+		"quoted heredoc":        "long_description <<~'END OF TEXT'\n  depends 'ghost'\nEND OF TEXT\n" + tail,
+		"parenthesized heredoc": "long_description(<<~\"EOH\")\n  depends 'ghost'\nEOH\n" + tail,
+		"method on heredoc":     "long_description <<~EOH.strip # text\n  depends 'ghost'\nEOH\n" + tail,
+		"two heredocs":          "recipe <<~A, <<~B\n  depends 'ghost'\nA\n  depends 'ghost'\nB\n" + tail,
+		"CRLF heredoc":          "long_description <<~EOH\r\n  depends 'ghost'\r\nEOH\r\n" + tail,
+		"block comment":         "=begin\ndepends 'ghost'\nversion '9.9.9'\n=end\n" + tail,
+		"block comment text":    "=begin old\ndepends 'ghost'\n=end of old\n" + tail,
+		"after __END__":         tail + "__END__\ndepends 'ghost'\nversion '9.9.9'\n",
+		"after CRLF __END__":    tail + "__END__\r\ndepends 'ghost'\n",
+		"unclosed comment":      tail + "=begin\ndepends 'ghost'\n",
+		// None of these starts a heredoc, so nothing may be skipped.
+		"tag in a string":    "description 'use <<~EOH'\n" + tail + "maintainer 'EOH'\nEOH\n",
+		"tag in a comment":   "# use <<~EOH\n" + tail + "EOH\n",
+		"never terminated":   "long_description <<~EOH\n" + tail,
+		"shift, not heredoc": "list << EOH\n" + tail + "EOH\n",
+		"indented =begin":    " =begin\n" + tail + "=end\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			md, err := ParseMetadataRb([]byte(head + src))
+			if err != nil {
+				t.Fatalf("ParseMetadataRb: %v", err)
+			}
+			if md.Version != "1.0.0" {
+				t.Errorf("Version = %q, want 1.0.0", md.Version)
+			}
+			if want := map[string]string{"real": ">= 0.0.0"}; !reflect.DeepEqual(md.Dependencies, want) {
+				t.Errorf("Dependencies = %v, want %v", md.Dependencies, want)
+			}
+		})
+	}
+}
+
+// Skipped text still counts toward the line an error names.
+func TestParseMetadataRb_LineNumberAfterHeredoc(t *testing.T) {
+	_, err := ParseMetadataRb([]byte("long_description <<~EOH\n  text\nEOH\nversion 'bogus'\n"))
+	if err == nil || !strings.Contains(err.Error(), "line 4") {
+		t.Fatalf("err = %v, want it to name line 4", err)
+	}
+}
