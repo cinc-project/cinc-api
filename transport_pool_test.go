@@ -2,11 +2,13 @@ package cinc
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync/atomic"
 	"testing"
 )
@@ -79,6 +81,38 @@ func TestDefaultClient_RespectsDefaultTransport(t *testing.T) {
 	c := poolTestClient(t, "https://chef.example.com")
 	if tr, ok := c.httpClient.Transport.(*http.Transport); !ok || tr.MaxIdleConns != 7 {
 		t.Errorf("replaced transport: Transport = %#v, want a copy of the replacement", c.httpClient.Transport)
+	}
+}
+
+// Settings made in place on http.DefaultTransport must hold for clients built
+// afterwards, even once an earlier client has caused the copy to be made: a
+// stale copy would bypass the program's proxy or TLS policy.
+func TestDefaultClient_HonorsInPlaceDefaultTransportChanges(t *testing.T) {
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	dial := func(context.Context, string, string) (net.Conn, error) { return nil, net.ErrClosed }
+	for name, change := range map[string]func(*http.Transport){
+		"proxy":       func(tr *http.Transport) { tr.Proxy = http.ProxyURL(&url.URL{Scheme: "http", Host: "proxy:3128"}) },
+		"no proxy":    func(tr *http.Transport) { tr.Proxy = nil },
+		"dialer":      func(tr *http.Transport) { tr.DialContext = dial },
+		"TLS dialer":  func(tr *http.Transport) { tr.DialTLSContext = dial },
+		"TLS config":  func(tr *http.Transport) { tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS13} },
+		"TLS setting": func(tr *http.Transport) { tr.TLSClientConfig.RootCAs = x509.NewCertPool() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			tr := original.(*http.Transport).Clone()
+			if tr.TLSClientConfig == nil {
+				tr.TLSClientConfig = &tls.Config{}
+			}
+			http.DefaultTransport = tr
+			if c := poolTestClient(t, "https://chef.example.com"); c.httpClient.Transport == nil {
+				t.Fatal("unchanged transport: no pooled copy was used")
+			}
+			change(tr)
+			if c := poolTestClient(t, "https://chef.example.com"); c.httpClient.Transport != nil {
+				t.Errorf("Transport = %T, want nil (the live http.DefaultTransport)", c.httpClient.Transport)
+			}
+		})
 	}
 }
 

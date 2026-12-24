@@ -13,6 +13,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -51,10 +52,12 @@ var pooled struct {
 // The copy is shared by every client, as http.DefaultTransport is, so a
 // program that builds many clients does not leave each one's connections idle.
 // It returns nil, meaning http.DefaultTransport itself, when the program has
-// put its own RoundTripper there or set its MaxIdleConnsPerHost.
+// put its own RoundTripper there, set its MaxIdleConnsPerHost, or customized
+// how it connects: a copy made before such a change would bypass the program's
+// proxy or TLS policy.
 func pooledTransport() http.RoundTripper {
 	base, ok := http.DefaultTransport.(*http.Transport)
-	if !ok || base.MaxIdleConnsPerHost != 0 {
+	if !ok || base.MaxIdleConnsPerHost != 0 || customConnections(base) {
 		return nil
 	}
 	pooled.Lock()
@@ -65,6 +68,30 @@ func pooledTransport() http.RoundTripper {
 	}
 	return pooled.copy
 }
+
+// defaultDial identifies the DialContext http.DefaultTransport starts with.
+var defaultDial = func() uintptr {
+	if tr, ok := http.DefaultTransport.(*http.Transport); ok {
+		return funcID(tr.DialContext)
+	}
+	return 0
+}()
+
+// customConnections reports whether tr's proxy, dialers or TLS settings differ
+// from those http.DefaultTransport starts with.
+func customConnections(tr *http.Transport) bool {
+	if funcID(tr.Proxy) != funcID(http.ProxyFromEnvironment) || funcID(tr.DialContext) != defaultDial ||
+		tr.DialTLSContext != nil || tr.Dial != nil || tr.DialTLS != nil { //nolint:staticcheck // deprecated, but still honored by net/http
+		return true
+	}
+	// net/http itself fills in NextProtos when it sets up HTTP/2.
+	cfg := tr.TLSClientConfig
+	return cfg != nil && !reflect.DeepEqual(cfg, &tls.Config{NextProtos: cfg.NextProtos})
+}
+
+// funcID returns the code pointer of the func f, 0 if it is nil. It tells a
+// func from a different one, not two closures of one func apart.
+func funcID(f any) uintptr { return reflect.ValueOf(f).Pointer() }
 
 // doRaw sends a signed request and returns the raw response body.
 // The caller owns closing nothing — the body is fully read and closed here.
