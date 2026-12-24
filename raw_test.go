@@ -206,3 +206,30 @@ func TestClientDo_RejectsPathThatCouldChangeHost(t *testing.T) {
 		}
 	}
 }
+
+// An unescaped "#" starts a URL fragment, which is never sent: DELETE
+// /data/bag/#1 would reach the server as DELETE /data/bag/ and take the whole
+// bag with it. Such a path must be refused before anything is sent.
+func TestClientDo_RejectsFragment(t *testing.T) {
+	srv := cinctest.New(t) // no routes: any request fails the test
+	c := newTestClient(t, srv.Server)
+	for _, path := range []string{
+		"/organizations/o/data/bag/#1",
+		"/organizations/o/nodes/web#1",
+		"/organizations/o/search/node?q=name:web#1",
+	} {
+		if _, _, err := c.Do(context.Background(), "DELETE", path, nil); err == nil {
+			t.Errorf("Do(%q) succeeded, want an error", path)
+		}
+	}
+}
+
+// Escaped, the same "#" is part of the name.
+func TestClientDo_AcceptsEscapedHash(t *testing.T) {
+	srv := cinctest.New(t)
+	srv.Handle("GET /organizations/o/nodes/web#1", cinctest.Route{Body: `{}`})
+	c := newTestClient(t, srv.Server)
+	if _, _, err := c.Do(context.Background(), "GET", "/organizations/o/nodes/web%231", nil); err != nil {
+		t.Errorf("Do with %%23: %v", err)
+	}
+}

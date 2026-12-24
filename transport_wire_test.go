@@ -23,7 +23,6 @@ func TestDo_SignsTheWirePath(t *testing.T) {
 	}{
 		{"space", "GET", "/organizations/o/nodes/a b", "GET"},
 		{"non-ASCII", "GET", "/organizations/o/nodes/é", "GET"},
-		{"fragment", "GET", "/organizations/o/nodes/x#y", "GET"},
 		{"query", "GET", "/organizations/o/search/node?q=a:b", "GET"},
 		{"lower-case method", "get", "/organizations/o/nodes/x", "GET"},
 	} {
