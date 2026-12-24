@@ -132,7 +132,7 @@ func TestWithRootCAs_WithSkipTLSVerify(t *testing.T) {
 
 func TestWithRootCAs_NilIgnored(t *testing.T) {
 	c := newClientFor(t, "https://h", WithRootCAs(nil))
-	if c.httpClient.Transport != nil {
+	if c.httpClient.Transport != newClientFor(t, "https://h").httpClient.Transport {
 		t.Errorf("WithRootCAs(nil) replaced the transport with %T", c.httpClient.Transport)
 	}
 }

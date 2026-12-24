@@ -44,7 +44,7 @@ type options struct {
 
 func defaultOptions() options {
 	return options{
-		httpClient:  &http.Client{Timeout: 30 * time.Second},
+		httpClient:  &http.Client{Timeout: 30 * time.Second, Transport: pooledTransport()},
 		userAgent:   "cinc-api-go",
 		chefVersion: "16.0.0",
 		maxRetries:  2,
@@ -57,7 +57,9 @@ func defaultOptions() options {
 // Option customizes a Client.
 type Option func(*options)
 
-// WithHTTPClient sets a custom *http.Client.
+// WithHTTPClient sets a custom *http.Client. Its transport is used as it is:
+// cookbook files transfer 8 at a time, so over HTTP/1.1 a MaxIdleConnsPerHost
+// below 8 (Go's default is 2) makes them reconnect often.
 func WithHTTPClient(c *http.Client) Option {
 	return func(o *options) {
 		if c != nil {
