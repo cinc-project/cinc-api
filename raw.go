@@ -23,7 +23,9 @@ import (
 //
 // path must start with a single "/": the request URL is the server URL with
 // path appended, and anything else ("@host/x", "//host/x") could send the
-// signed request to a different host.
+// signed request to a different host. Names in it must be path-escaped (see
+// url.PathEscape); a path with an unescaped "#", or with an empty, "." or ".."
+// segment, is refused, since it would reach a different object.
 func (c *Client) Do(ctx context.Context, method, path string, body []byte) ([]byte, *Response, error) {
 	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
 		return nil, nil, fmt.Errorf("cinc: Do: path %q must start with a single \"/\"", path)

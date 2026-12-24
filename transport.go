@@ -77,7 +77,14 @@ func giveUp(ctx context.Context, err error) error {
 // harmless: the server's router drops an empty trailing segment, so DELETE
 // /data/<bag>/ (an empty item id) would delete the whole bag, and a dot
 // segment names a different object to any proxy that normalizes the path.
+//
+// It also refuses a "#" anywhere: it starts a fragment, which is never sent, so
+// DELETE /data/<bag>/#1 would go out as DELETE /data/<bag>/. Only a path given
+// to Do can hold one, since esc and url.Values escape it.
 func checkPathSegments(path string) error {
+	if strings.Contains(path, "#") {
+		return fmt.Errorf("cinc: request path %q has an unescaped \"#\", which would cut it short; escape it as %%23", path)
+	}
 	p, _, _ := strings.Cut(path, "?")
 	for seg := range strings.SplitSeq(strings.TrimPrefix(p, "/"), "/") {
 		if seg == "" || seg == "." || seg == ".." {
