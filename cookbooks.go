@@ -740,20 +740,22 @@ func LocalCookbookFromDir(dir, version string, opts ...LocalCookbookOption) (*Lo
 			return nil, fmt.Errorf("cinc: read chefignore: %w", err)
 		}
 	}
-	// The cookbook's real location, for telling whether a symlink stays
-	// inside it. dir itself may be reached through a symlink.
+	// The cookbook's real location: what the walk starts from, since WalkDir
+	// does not follow a dir that is itself a symlink, and what tells whether a
+	// symlink stays inside the cookbook.
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return nil, fmt.Errorf("cinc: read cookbook dir: %w", err)
 	}
-	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(dir, path)
+		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			return err
 		}
+		path = filepath.Join(dir, rel) // as the caller named the directory
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
 			if rel == "." {
