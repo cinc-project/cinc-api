@@ -194,3 +194,42 @@ func TestKeyScope_Create_Defaults(t *testing.T) {
 		}
 	})
 }
+
+// A Key returned by Create carries the generated private key. Passing it back
+// must not send that key to the server, which refuses it with a 400
+// (chef_key_base:validate_public_key_fields), nor the response-only fields.
+func TestKeys_ResponseOnlyFieldsNotSent(t *testing.T) {
+	srv := cinctest.New(t)
+	assertClean := func(t *testing.T, _ *http.Request, body []byte) {
+		var req map[string]any
+		if err := json.Unmarshal(body, &req); err != nil {
+			t.Fatalf("decode body: %v", err)
+		}
+		for _, f := range []string{"private_key", "uri", "expired"} {
+			if v, ok := req[f]; ok {
+				t.Errorf("request carries %s = %v", f, v)
+			}
+		}
+		if req["name"] != "k2" || req["expiration_date"] != "2099-01-01T00:00:00Z" {
+			t.Errorf("request lost a field: %v", req)
+		}
+	}
+	srv.Handle("POST /organizations/o/clients/node/keys", cinctest.Route{Status: 201, Body: `{}`, Assert: assertClean})
+	srv.Handle("PUT /organizations/o/clients/node/keys/k2", cinctest.Route{Body: `{}`, Assert: assertClean})
+	keys := newTestClient(t, srv.Server).Keys.Client("node")
+
+	k := &Key{
+		Name: "k2", ExpirationDate: "2099-01-01T00:00:00Z",
+		PrivateKey: "SECRET", URI: "http://x/k2", Expired: true,
+	}
+	want := *k
+	if _, _, err := keys.Create(context.Background(), k); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if _, _, err := keys.Update(context.Background(), "k2", k); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if *k != want {
+		t.Errorf("caller's key was modified: %+v", *k)
+	}
+}

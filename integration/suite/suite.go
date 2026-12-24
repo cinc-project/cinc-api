@@ -77,6 +77,7 @@ var cases = []testCase{
 	{"keys/user-lifecycle", testUserKeyLifecycle},
 	{"keys/rename", testKeyRename},
 	{"keys/create-defaults", testKeyCreateDefaults},
+	{"keys/update-created", testKeyUpdateCreated},
 	{"groups/lifecycle", testGroupLifecycle},
 	{"groups/rename", testGroupRename},
 	{"groups/member-add-remove", testGroupMemberAddRemove},
