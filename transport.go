@@ -209,7 +209,11 @@ func (c *Client) retryAfter(status int, h http.Header) time.Duration {
 	v := strings.TrimSpace(h.Get("Retry-After"))
 	var d time.Duration
 	if secs, err := strconv.Atoi(v); err == nil {
-		d = time.Duration(secs) * time.Second
+		// Bound the seconds before scaling to nanoseconds can overflow.
+		return time.Duration(min(max(secs, 0), int(maxRetryAfter/time.Second))) * time.Second
+	} else if errors.Is(err, strconv.ErrRange) && strings.Trim(v, "0123456789") == "" {
+		// A valid delay can exceed the range of int on either word size.
+		return maxRetryAfter
 	} else if at, err := http.ParseTime(v); err == nil {
 		d = at.Sub(c.clock())
 	}
